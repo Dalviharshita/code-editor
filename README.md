@@ -1,16 +1,30 @@
-# React + Vite
+# Code Together
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+A real-time collaborative code editor where several people write and run code in the same room.
 
-Currently, two official plugins are available:
+## Features
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+- Create or join rooms
+- Live editing with named cursors (conflict-free using Yjs, a CRDT)
+- Multiple files, version history and download
+- Room chat
+- Run JavaScript and Python in the browser, Java and C++ with Wandbox
+- Shared run output
 
-## React Compiler
+## Tech stack
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+React, Vite, Monaco Editor, Yjs, WebSockets, LevelDB, Pyodide
 
-## Expanding the ESLint configuration
+## Run locally
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+1. `npm install`
+2. Start the sync server: `npx y-websocket`
+3. In a second terminal: `npm run dev`
+
+To keep data after restarts, set `YPERSISTENCE=./db` before starting the server.
+
+## Limitations
+
+- Anyone with the room code can join
+- The browser code runner is not a fully secure sandbox
+- Java and C++ code is sent to an external service

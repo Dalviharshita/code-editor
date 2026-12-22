@@ -13,18 +13,25 @@ export default function App() {
 
   if (room) return <Editor key={room} />;
 
-  const join = (id) => { window.location.hash = id; };
+  const join = (id) => { if (id) window.location.hash = id; };
 
   return (
-    <div style={{ padding: 40, textAlign: "center" }}>
-      <h1>Code Together</h1>
-      <button onClick={() => join(Math.random().toString(36).slice(2, 8))}>
-        Create Room
-      </button>
-      <p>or</p>
-      <input placeholder="Room code" value={code}
-        onChange={(e) => setCode(e.target.value)} />
-      <button onClick={() => code.trim() && join(code.trim())}>Join Room</button>
+    <div className="home">
+      <div className="card">
+        <h1>Code Together</h1>
+        <p>Write and run code with your friends in real time.</p>
+        <button className="primary"
+          onClick={() => join(Math.random().toString(36).slice(2, 8))}>
+          Create Room
+        </button>
+        <p>or join one</p>
+        <div className="join">
+          <input placeholder="Room code" value={code}
+            onChange={(e) => setCode(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && join(code.trim())} />
+          <button onClick={() => join(code.trim())}>Join</button>
+        </div>
+      </div>
     </div>
   );
 }

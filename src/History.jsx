@@ -1,18 +1,18 @@
 import { useEffect, useState } from "react";
 
-export default function History({ ytext, name }) {
+export default function History({ ytext, name, listName }) {
   const [versions, setVersions] = useState([]);
 
   useEffect(() => {
-    const list = ytext.doc.getArray("versions");
+    const list = ytext.doc.getArray(listName);
     const update = () => setVersions(list.toArray());
     list.observe(update);
     update();
     return () => list.unobserve(update);
-  }, [ytext]);
+  }, [ytext, listName]);
 
   const save = () => {
-    ytext.doc.getArray("versions").push([
+    ytext.doc.getArray(listName).push([
       { by: name, time: new Date().toLocaleString(), code: ytext.toString() },
     ]);
   };

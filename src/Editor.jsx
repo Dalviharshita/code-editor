@@ -7,10 +7,16 @@ import { MonacoBinding } from "y-monaco";
 import Chat from "./Chat";
 import Runner from "./Runner";
 import History from "./History";
+import Tools from "./Tools";
+import Files from "./Files";
+import Whiteboard from "./Whiteboard";
 
 self.MonacoEnvironment = { getWorker: () => new EditorWorker() };
 
 const COLORS = ["#e6194b", "#3cb44b", "#4363d8", "#f58231", "#911eb4", "#008080"];
+const LANGUAGES = { js: "javascript", py: "python", java: "java", cpp: "cpp" };
+
+const getText = (doc, file) => doc.getText(file === "main.js" ? "code" : `file:${file}`);
 
 function getName() {
   let name = sessionStorage.getItem("name");
@@ -23,44 +29,46 @@ function getName() {
 
 export default function Editor() {
   const box = useRef(null);
-  const [name] = useState(getName);
+  const [name, setName] = useState(getName);
   const [users, setUsers] = useState([]);
-  const [chat, setChat] = useState(null);
-  const [ytext, setYtext] = useState(null);
-  const [settings, setSettings] = useState(null);
-  const [language, setLanguage] = useState("javascript");
+  const [session, setSession] = useState(null);
+  const [file, setFile] = useState("main.js");
+  const [view, setView] = useState("code");
+  const [status, setStatus] = useState("connecting");
   const room = window.location.hash.slice(1);
+  const language = LANGUAGES[file.split(".").pop()];
+  const ytext = session && getText(session.doc, file);
 
+  // show the selected file (keep this above the connection effect)
+  useEffect(() => {
+    if (!session) return;
+    const text = getText(session.doc, file);
+    const model = monaco.editor.createModel(text.toString(), language);
+    session.editor.setModel(model);
+    const binding = new MonacoBinding(
+      text, model, new Set([session.editor]), session.provider.awareness
+    );
+    return () => {
+      binding.destroy();
+      model.dispose();
+    };
+  }, [session, file, language]);
+
+  // connect to the room
   useEffect(() => {
     const doc = new Y.Doc();
-    setChat(doc.getArray("chat"));
-    setYtext(doc.getText("code"));
-    const provider = new WebsocketProvider("ws://localhost:1234", room, doc);
+        const server = import.meta.env.VITE_WS_URL || `ws://${window.location.hostname}:1234`;
+    const provider = new WebsocketProvider(server, room, doc);
+    provider.on("status", (event) => setStatus(event.status));
     const editor = monaco.editor.create(box.current, {
-      language: "javascript",
+      model: null,
       theme: "vs-dark",
       automaticLayout: true,
     });
-    const binding = new MonacoBinding(
-      doc.getText("code"), editor.getModel(), new Set([editor]), provider.awareness
-    );
 
-    // shared language setting
-    const map = doc.getMap("settings");
-    setSettings(map);
-    const applyLanguage = () => {
-      const lang = map.get("language") || "javascript";
-      monaco.editor.setModelLanguage(editor.getModel(), lang);
-      setLanguage(lang);
-    };
-    map.observe(applyLanguage);
-    applyLanguage();
-
-    // tell others who I am
     const color = COLORS[doc.clientID % COLORS.length];
     provider.awareness.setLocalStateField("user", { name, color });
 
-    // update the list when someone joins or leaves
     const update = () => {
       const list = [...provider.awareness.getStates()]
         .filter(([, state]) => state.user)
@@ -69,9 +77,9 @@ export default function Editor() {
     };
     provider.awareness.on("change", update);
     update();
+    setSession({ doc, provider, editor });
 
     return () => {
-      binding.destroy();
       provider.destroy();
       doc.destroy();
       editor.dispose();
@@ -91,25 +99,47 @@ export default function Editor() {
   return (
     <div style={{ height: "100vh", width: "100vw", display: "flex", flexDirection: "column" }}>
       <style>{css}</style>
-      <div style={{ padding: 8, display: "flex", gap: 16 }}>
+      <div className="toolbar" style={{ padding: 8, display: "flex", gap: 16 }}>
+        <button onClick={() => { window.location.hash = ""; }}>← Leave</button>
         <b>Room: {room}</b>
-        <select value={language}
-          onChange={(e) => settings.set("language", e.target.value)}>
-          <option value="javascript">JavaScript</option>
-          <option value="python">Python</option>
-          <option value="java">Java</option>
-          <option value="cpp">C++</option>
-        </select>
-        {ytext && <History ytext={ytext} name={name} />}
+        <button onClick={() => {
+          const next = prompt("New name", name)?.trim();
+          if (!next) return;
+          sessionStorage.setItem("name", next);
+          setName(next);
+        }}>{name} ✎</button>
+        <span style={{ color: status === "connected" ? "#3cb44b" : "#f58231" }}>
+          {status}
+        </span>
+        <button className={view === "code" ? "primary" : ""} onClick={() => setView("code")}>
+          Code
+        </button>
+        <button className={view === "board" ? "primary" : ""} onClick={() => setView("board")}>
+          Board
+        </button>
+        {ytext && view === "code" && (
+          <History ytext={ytext} name={name}
+            listName={file === "main.js" ? "versions" : `versions:${file}`} />
+        )}
+        {ytext && view === "code" && <Tools ytext={ytext} file={file} />}
         {users.map((u) => (
           <span key={u.id} style={{ color: u.color }}>● {u.name}</span>
         ))}
       </div>
       <div style={{ flex: 1, minHeight: 0, display: "flex" }}>
-        <div ref={box} style={{ flex: 1, minWidth: 0 }} />
-        {chat && <Chat chat={chat} name={name} />}
+        {session && view === "code" && (
+          <Files doc={session.doc} active={file} onSelect={setFile} />
+        )}
+        <div ref={box}
+          style={{ flex: 1, minWidth: 0, display: view === "code" ? "block" : "none" }} />
+        {session && view === "board" && (
+          <Whiteboard doc={session.doc} awareness={session.provider.awareness} />
+        )}
+        {session && <Chat chat={session.doc.getArray("chat")} name={name} />}
       </div>
-      {ytext && <Runner ytext={ytext} language={language} />}
+      {ytext && view === "code" && (
+        <Runner ytext={ytext} language={language} name={name} />
+      )}
     </div>
   );
 }
