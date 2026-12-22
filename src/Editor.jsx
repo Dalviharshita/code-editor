@@ -3,6 +3,7 @@ import * as monaco from "monaco-editor";
 import EditorWorker from "monaco-editor/esm/vs/editor/editor.worker?worker";
 import * as Y from "yjs";
 import { WebsocketProvider } from "y-websocket";
+import { IndexeddbPersistence } from "y-indexeddb";
 import { MonacoBinding } from "y-monaco";
 import Chat from "./Chat";
 import Runner from "./Runner";
@@ -29,12 +30,17 @@ function getName() {
 
 export default function Editor() {
   const box = useRef(null);
+  const chatOpenRef = useRef(true);
   const [name, setName] = useState(getName);
   const [users, setUsers] = useState([]);
   const [session, setSession] = useState(null);
   const [file, setFile] = useState("main.js");
   const [view, setView] = useState("code");
   const [status, setStatus] = useState("connecting");
+  const [chatOpen, setChatOpen] = useState(true);
+  const [unread, setUnread] = useState(0);
+  const [fontSize, setFontSize] = useState(() => Number(localStorage.getItem("fontSize")) || 14);
+  const [theme, setTheme] = useState(() => localStorage.getItem("theme") || "vs-dark");
   const room = window.location.hash.slice(1);
   const language = LANGUAGES[file.split(".").pop()];
   const ytext = session && getText(session.doc, file);
@@ -54,10 +60,49 @@ export default function Editor() {
     };
   }, [session, file, language]);
 
+  // your own editor settings (only you see these)
+  useEffect(() => {
+    if (!session) return;
+    session.editor.updateOptions({ fontSize });
+    monaco.editor.setTheme(theme);
+    localStorage.setItem("fontSize", fontSize);
+    localStorage.setItem("theme", theme);
+  }, [session, fontSize, theme]);
+
+  // count new messages from others while the chat is hidden
+  useEffect(() => {
+    if (!session) return;
+    const chat = session.doc.getArray("chat");
+    let ready = session.provider.synced;
+    let known = chat.length;
+    const onSync = (synced) => {
+      if (synced) {
+        known = chat.length;
+        ready = true;
+      }
+    };
+    const onChange = () => {
+      if (!ready) return;
+      const fresh = chat.toArray().slice(known);
+      known = chat.length;
+      if (!chatOpenRef.current) {
+        setUnread((n) => n + fresh.filter((m) => m.name !== name).length);
+      }
+    };
+    session.provider.on("sync", onSync);
+    chat.observe(onChange);
+    return () => {
+      session.provider.off("sync", onSync);
+      chat.unobserve(onChange);
+    };
+  }, [session, name]);
+
   // connect to the room
   useEffect(() => {
     const doc = new Y.Doc();
-        const server = import.meta.env.VITE_WS_URL || `ws://${window.location.hostname}:1234`;
+    // a copy of the room is kept in this browser, so offline edits are not lost
+    const local = new IndexeddbPersistence(`code-together:${room}`, doc);
+    const server = import.meta.env.VITE_WS_URL || `ws://${window.location.hostname}:1234`;
     const provider = new WebsocketProvider(server, room, doc);
     provider.on("status", (event) => setStatus(event.status));
     const editor = monaco.editor.create(box.current, {
@@ -81,10 +126,18 @@ export default function Editor() {
 
     return () => {
       provider.destroy();
+      local.destroy();
       doc.destroy();
       editor.dispose();
     };
   }, [room, name]);
+
+  const toggleChat = () => {
+    const next = !chatOpen;
+    chatOpenRef.current = next;
+    setChatOpen(next);
+    if (next) setUnread(0);
+  };
 
   // colour and name label for each user's cursor
   const css = users.map((u) => `
@@ -109,13 +162,23 @@ export default function Editor() {
           setName(next);
         }}>{name} ✎</button>
         <span style={{ color: status === "connected" ? "#3cb44b" : "#f58231" }}>
-          {status}
+          {status === "connected" ? "connected"
+            : status === "disconnected" ? "offline · changes saved on this device"
+            : "connecting"}
         </span>
         <button className={view === "code" ? "primary" : ""} onClick={() => setView("code")}>
           Code
         </button>
         <button className={view === "board" ? "primary" : ""} onClick={() => setView("board")}>
           Board
+        </button>
+        <button className={chatOpen ? "primary" : ""} onClick={toggleChat}>
+          💬 Chat{unread > 0 && ` (${unread})`}
+        </button>
+        <button onClick={() => setFontSize((s) => Math.max(10, s - 2))}>A−</button>
+        <button onClick={() => setFontSize((s) => Math.min(32, s + 2))}>A+</button>
+        <button onClick={() => setTheme((t) => (t === "vs-dark" ? "vs" : "vs-dark"))}>
+          {theme === "vs-dark" ? "☀ Light" : "🌙 Dark"}
         </button>
         {ytext && view === "code" && (
           <History ytext={ytext} name={name}
@@ -135,7 +198,12 @@ export default function Editor() {
         {session && view === "board" && (
           <Whiteboard doc={session.doc} awareness={session.provider.awareness} />
         )}
-        {session && <Chat chat={session.doc.getArray("chat")} name={name} />}
+        {session && (
+          <div style={{ display: chatOpen ? "flex" : "none" }}>
+            <Chat chat={session.doc.getArray("chat")} name={name}
+              awareness={session.provider.awareness} />
+          </div>
+        )}
       </div>
       {ytext && view === "code" && (
         <Runner ytext={ytext} language={language} name={name} />

@@ -131,6 +131,21 @@ export default function Runner({ ytext, language, name }) {
     worker.postMessage({ code, input });
   };
 
+  // Ctrl + Enter runs the code
+  const latest = useRef({});
+  latest.current = { run, running };
+  useEffect(() => {
+    const onKey = (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!latest.current.running) latest.current.run();
+      }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, []);
+
   return (
     <div style={{ height: 160, display: "flex", gap: 8, padding: 8, textAlign: "left" }}>
       <div style={{ flex: 1, overflow: "auto" }}>
